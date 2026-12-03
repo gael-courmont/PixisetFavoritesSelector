@@ -262,8 +262,10 @@ class App(tk.Tk):
         seen = set()
         for token in re.split(r'[\s,]+', raw):
             token = token.strip()
-            if token and token not in seen:
-                seen.add(token)
+            # dedupe on the matching key so "IMG_01", "IMG_01.jpg", "img_01" count once
+            key = normalize(token)
+            if token and key not in seen:
+                seen.add(key)
                 tokens.append(token)
         return tokens
 
@@ -297,23 +299,24 @@ class App(tk.Tk):
         if self.filter_jpeg.get():
             allowed |= self.JPEG_EXTS
 
-        index: dict[str, str] = {}
+        # stem -> {extension: path}, keeps every format (RAW + JPEG) of a photo
+        index: dict[str, dict[str, str]] = {}
         for root, _, files in os.walk(folder):
             for f in files:
                 if f.startswith("._") or f.startswith("."):
                     continue
-                if allowed and Path(f).suffix.lower() not in allowed:
+                ext = Path(f).suffix.lower()
+                if allowed and ext not in allowed:
                     continue
                 stem = normalize(f)
                 full = os.path.join(root, f)
-                if stem not in index:
-                    index[stem] = full
+                index.setdefault(stem, {}).setdefault(ext, full)
 
         matched, missing = [], []
         for name in names:
             key = normalize(name)
             if key in index:
-                matched.append((name, index[key]))
+                matched.append((name, list(index[key].values())))
             else:
                 missing.append(name)
 
@@ -329,11 +332,9 @@ class App(tk.Tk):
         self.btn_scan.configure(state="normal")
         self.listbox.delete(0, "end")
 
-        for name, path in self._matched:
-            ext_found = Path(path).suffix
-            ext_req = Path(name).suffix
-            note = f"  [{ext_req} → {ext_found}]" if ext_req and ext_req.lower() != ext_found.lower() else ""
-            self.listbox.insert("end", f"  ✓  {name}{note}")
+        for name, paths in self._matched:
+            exts_found = " + ".join(Path(p).suffix for p in paths)
+            self.listbox.insert("end", f"  ✓  {name}  [{exts_found}]")
             self.listbox.itemconfig("end", fg=SUCCESS)
 
         for name in self._missing:
@@ -343,8 +344,9 @@ class App(tk.Tk):
         print(self._matched)
         print(self._missing)
         n_match, n_miss = len(self._matched), len(self._missing)
+        n_files = sum(len(paths) for _, paths in self._matched)
         self.lbl_stats.configure(
-            text=f"{n_match + n_miss} requested  ·  {n_match} found  ·  {n_miss} missing",
+            text=f"{n_match + n_miss} requested  ·  {n_match} found ({n_files} files)  ·  {n_miss} missing",
             fg=SUCCESS if n_miss == 0 else WARNING
         )
         self._set_status("Scan complete.", SUCCESS)
@@ -371,17 +373,18 @@ class App(tk.Tk):
     def _do_copy(self, dest: str):
         os.makedirs(dest, exist_ok=True)
         errors = []
-        for i, (name, src) in enumerate(self._matched):
+        files = [(name, src) for name, paths in self._matched for src in paths]
+        for i, (name, src) in enumerate(files):
             try:
                 shutil.copy2(src, os.path.join(dest, Path(src).name))
             except Exception as e:
                 errors.append(f"{name}: {e}")
             if i % 5 == 0:
-                self.after(0, lambda n=i+1: self._set_status(f"Copying {n}/{len(self._matched)}…"))
+                self.after(0, lambda n=i+1: self._set_status(f"Copying {n}/{len(files)}…"))
 
-        self.after(0, lambda: self._copy_done(dest, errors))
+        self.after(0, lambda: self._copy_done(dest, errors, len(files)))
 
-    def _copy_done(self, dest: str, errors: list[str]):
+    def _copy_done(self, dest: str, errors: list[str], n_files: int):
         self.progress.stop()
         self.btn_scan.configure(state="normal")
         self.btn_copy.configure(state="normal")
@@ -391,8 +394,8 @@ class App(tk.Tk):
                                  f"{len(errors)} file(s) could not be copied:\n\n" + "\n".join(errors[:10]))
             self._set_status(f"Done with {len(errors)} error(s).", WARNING)
         else:
-            self._set_status(f"✓ {len(self._matched)} files copied!", SUCCESS)
-            messagebox.showinfo("Done!", f"✓ {len(self._matched)} photo(s) copied to:\n\n{dest}")
+            self._set_status(f"✓ {n_files} files copied!", SUCCESS)
+            messagebox.showinfo("Done!", f"✓ {n_files} file(s) copied to:\n\n{dest}")
 
 
 if __name__ == "__main__":
