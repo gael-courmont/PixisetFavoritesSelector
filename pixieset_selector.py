@@ -41,7 +41,7 @@ MUTED     = "#666666"   # secondary text (hints, folder paths, subtitles)
 SUCCESS   = "#8fbf8f"   # matched files / done
 WARNING   = "#c8a96e"   # partial match stats
 DANGER    = "#c47f7f"   # missing files
-STATUS_FG = "#e3d5ca"   # status label in footer (uses ACCENT by default)
+STATUS_FG = "#000000"   # status label in footer (uses ACCENT by default)
 
 # ── Section label color ───────────────────────────────────────────────────────
 LABEL_ACCENT = "#000000"  # "① Paste…", "② Match results", folder labels
